@@ -3,16 +3,21 @@ import { ResumeEditor } from './components/ResumeEditor';
 import { PDFPreview } from './components/PDFPreview';
 import ChatInterface from './components/ChatInterface';
 import { FileExplorer } from './components/FileExplorer';
+import { LoginPage } from './components/LoginPage';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Loader2, Upload, FileText, Wand2, MessageSquare, Edit, Save, Menu, X, FolderOpen } from "lucide-react";
+import { Loader2, Upload, FileText, Wand2, MessageSquare, Edit, Save, Menu, X, FolderOpen, LogOut, User as UserIcon } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Toaster, toast } from 'sonner';
 import { ThemeToggle } from './components/ThemeToggle';
 import { ModelConfigDialog } from './components/ModelConfigDialog';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useAuth } from './contexts/AuthContext';
+import api from './lib/api';
 
 function App() {
+  const { user, loading: authLoading, isAuthenticated, logout: authLogout, checkAuth } = useAuth();
+  
   const [resume, setResume] = useState({
     contact: { name: '', email: '', phone: '', linkedin: '', github: '' },
     logo_path: null,
@@ -25,49 +30,87 @@ function App() {
   const [pdfUrl, setPdfUrl] = useState(null);
   const [loading, setLoading] = useState(false);
   const [chatLoading, setChatLoading] = useState(false);
-  const [apiKey, setApiKey] = useState(localStorage.getItem('gemini_api_key') || '');
-  const [modelName, setModelName] = useState('gemini-2.5-pro');
+  const [hasApiKey, setHasApiKey] = useState(false);
   const [jobDescription, setJobDescription] = useState('');
   const [chatHistory, setChatHistory] = useState([
     { role: 'assistant', content: "Hello! I'm your AI Resume Assistant. You can upload an existing resume to improve it, or we can start building one from scratch. Tell me about your experience!" }
   ]);
-  const [viewMode, setViewMode] = useState('chat'); // 'chat', 'edit', 'files'
+  const [viewMode, setViewMode] = useState('chat');
   const [saveName, setSaveName] = useState('');
   const [showSaveDialog, setShowSaveDialog] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
+  // Check for OAuth redirect
   useEffect(() => {
-    localStorage.setItem('gemini_api_key', apiKey);
-  }, [apiKey]);
+    const params = new URLSearchParams(window.location.search);
+    const authStatus = params.get('auth');
+    
+    if (authStatus === 'success') {
+      toast.success('Login successful!');
+      checkAuth();
+      window.history.replaceState({}, '', '/');
+    } else if (authStatus === 'error') {
+      const message = params.get('message') || 'Login failed';
+      toast.error(message);
+      window.history.replaceState({}, '', '/');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      loadUserConfig();
+    }
+  }, [isAuthenticated]);
+
+  const loadUserConfig = async () => {
+    try {
+      const config = await api.getConfig();
+      setHasApiKey(config.has_api_key);
+    } catch (error) {
+      console.error('Failed to load config:', error);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await authLogout();
+      toast.success('Logged out successfully');
+    } catch (error) {
+      toast.error('Logout failed');
+    }
+  };
+
+  // Show login page if not authenticated
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 via-white to-violet-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <LoginPage />;
+  }
 
   const handleUpload = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
 
+    if (!hasApiKey) {
+      toast.error("Please configure your API key in settings first");
+      return;
+    }
+
     setLoading(true);
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('api_key', apiKey);
-    formData.append('provider', 'gemini');
-    formData.append('model_name', modelName);
 
     try {
-      const res = await fetch('http://localhost:8000/parse', {
-        method: 'POST',
-        body: formData,
-      });
-      if (!res.ok) throw new Error('Failed to parse');
-      const data = await res.json();
+      const data = await api.parseResume(file);
       setResume(data);
       setChatHistory([{ role: 'assistant', content: "I've analyzed your resume. How can I help you improve it? You can also paste a Job Description here." }]);
       toast.success("Resume uploaded and parsed successfully!");
 
-      // Auto-generate PDF preview
-      const genRes = await fetch('http://localhost:8000/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      });
+      const genRes = await api.generatePDF(data);
       if (genRes.ok) {
         const blob = await genRes.blob();
         const url = URL.createObjectURL(blob);
@@ -84,11 +127,7 @@ function App() {
     setLoading(true);
     try {
       const dataToUse = resumeData || resume;
-      const res = await fetch('http://localhost:8000/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(dataToUse),
-      });
+      const res = await api.generatePDF(dataToUse);
       if (!res.ok) throw new Error('Failed to generate');
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -102,21 +141,14 @@ function App() {
   };
 
   const handleImprove = async (content, callback) => {
-    if (!apiKey) return toast.error("Please enter API Key");
+    if (!hasApiKey) {
+      toast.error("Please configure API Key in settings");
+      return;
+    }
+    
     setLoading(true);
     try {
-      const res = await fetch('http://localhost:8000/improve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          content,
-          job_description: jobDescription,
-          api_key: apiKey,
-          provider: 'gemini',
-          model_name: modelName
-        }),
-      });
-      const data = await res.json();
+      const data = await api.improveSection(content, jobDescription);
       callback(data.improved_content);
       toast.success("Content improved!");
     } catch (err) {
@@ -127,30 +159,17 @@ function App() {
   };
 
   const handleSendMessage = async (message) => {
-    if (!apiKey) return toast.error("Please enter API Key");
+    if (!hasApiKey) {
+      toast.error("Please configure API Key in settings");
+      return;
+    }
 
     const newHistory = [...chatHistory, { role: 'user', content: message }];
     setChatHistory(newHistory);
     setChatLoading(true);
 
     try {
-      const res = await fetch('http://localhost:8000/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          current_resume: resume,
-          chat_history: newHistory,
-          user_message: message,
-          api_key: apiKey,
-          provider: 'gemini',
-          model_name: modelName
-        }),
-      });
-
-      if (!res.ok) throw new Error('Failed to chat');
-      const data = await res.json();
-
-      // The backend returns the full message object (content + tool_calls)
+      const data = await api.chat(resume, newHistory, message);
       setChatHistory([...newHistory, data.message]);
     } catch (err) {
       toast.error(err.message);
@@ -188,30 +207,20 @@ function App() {
 
     setResume(newResume);
     toast.success("Resume updated!");
-    // Auto-regenerate PDF with new data
     handleGenerate(newResume);
   };
 
   const handleSaveVersion = async () => {
-    if (!saveName) return toast.error("Please enter a name for this version");
+    if (!saveName) {
+      toast.error("Please enter a name for this version");
+      return;
+    }
 
     try {
-      const res = await fetch('http://localhost:8000/save-version', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          filename: saveName,
-          resume_data: resume
-        })
-      });
-
-      if (res.ok) {
-        toast.success("Version saved successfully!");
-        setShowSaveDialog(false);
-        setSaveName('');
-      } else {
-        toast.error("Failed to save");
-      }
+      await api.saveVersion(saveName, resume);
+      toast.success("Version saved successfully!");
+      setShowSaveDialog(false);
+      setSaveName('');
     } catch (err) {
       toast.error(err.message);
     }
@@ -220,7 +229,7 @@ function App() {
   const handleLoadResume = (data) => {
     setResume(data);
     setViewMode('edit');
-    handleGenerate(data); // Regenerate PDF for the loaded resume
+    handleGenerate(data);
     toast.success("Resume loaded!");
   };
 
@@ -255,7 +264,6 @@ function App() {
       <div className="flex h-screen bg-background text-foreground overflow-hidden font-sans selection:bg-primary/20">
         <Toaster position="top-center" richColors />
 
-        {/* Sidebar Navigation Rail */}
         <motion.div
           initial={{ width: 240 }}
           animate={{ width: isSidebarOpen ? 240 : 80 }}
@@ -286,23 +294,37 @@ function App() {
             <NavButton mode="files" icon={FolderOpen} label="My Resumes" tooltipText="Browse and load saved resume versions" />
           </div>
 
-          <div className="p-4 border-t bg-gray-50/50 dark:bg-gray-900/50 flex justify-center">
-            <ThemeToggle />
+          <div className="p-4 border-t bg-gray-50/50 dark:bg-gray-900/50 space-y-2">
+            {isSidebarOpen && user && (
+              <div className="px-2 py-1 text-xs text-muted-foreground truncate">
+                {user.email}
+              </div>
+            )}
+            <div className="flex gap-2 justify-center">
+              <ThemeToggle />
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button variant="ghost" size="icon" onClick={handleLogout} className="hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20">
+                    <LogOut className="w-4 h-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right">
+                  <p>Logout</p>
+                </TooltipContent>
+              </Tooltip>
+            </div>
           </div>
         </motion.div>
 
-        {/* Main Content Area */}
         <div className="flex-1 flex flex-col min-w-0 bg-gray-50/50 dark:bg-gray-900/50">
           <header className="h-16 border-b bg-white/80 dark:bg-gray-950/80 backdrop-blur-sm flex items-center justify-between px-6 sticky top-0 z-10">
             <h2 className="text-lg font-semibold capitalize">{viewMode === 'files' ? 'My Resumes' : viewMode === 'chat' ? 'AI Assistant' : 'Resume Editor'}</h2>
 
             <div className="flex items-center gap-3">
-              {/* Model Config */}
-              <ModelConfigDialog apiKey={apiKey} setApiKey={setApiKey} modelName={modelName} setModelName={setModelName} />
+              <ModelConfigDialog hasApiKey={hasApiKey} onConfigUpdate={loadUserConfig} />
 
               <div className="h-6 w-px bg-gray-200 dark:bg-gray-800 mx-1" />
 
-              {/* Save Version */}
               <div className="flex gap-2">
                 {showSaveDialog ? (
                   <div className="flex items-center gap-2 animate-in fade-in slide-in-from-right-5 bg-white dark:bg-gray-900 p-1 rounded-lg border shadow-sm">
@@ -332,11 +354,10 @@ function App() {
 
               <div className="h-6 w-px bg-gray-200 dark:bg-gray-800 mx-1" />
 
-              {/* Upload & Generate */}
               <div className="relative">
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button variant="secondary" size="sm" disabled={loading} className="relative overflow-hidden h-9">
+                    <Button variant="secondary" size="sm" disabled={loading || !hasApiKey} className="relative overflow-hidden h-9">
                       <Upload className="w-4 h-4 mr-2" /> Upload PDF
                       <input
                         type="file"
@@ -367,7 +388,6 @@ function App() {
           </header>
 
           <div className="flex-1 flex overflow-hidden relative">
-            {/* Left Panel (Chat/Edit/Files) */}
             <div className="w-1/2 flex flex-col min-w-[400px] border-r bg-white dark:bg-gray-950 relative z-0">
               <AnimatePresence mode="wait">
                 <motion.div
@@ -396,7 +416,6 @@ function App() {
               </AnimatePresence>
             </div>
 
-            {/* Right Panel (PDF Preview) */}
             <div className="w-1/2 bg-gray-100 dark:bg-gray-900/50 relative">
               <div className="absolute inset-0 p-4">
                 <div className="h-full w-full rounded-xl overflow-hidden shadow-2xl border bg-white">
@@ -406,7 +425,6 @@ function App() {
             </div>
           </div>
 
-          {/* Footer */}
           <footer className="border-t bg-white/80 dark:bg-gray-950/80 backdrop-blur-sm py-2 px-6 text-center text-xs text-muted-foreground">
             <p>
               Made with love for Open Source community by <span className="font-medium text-foreground">Ganeshan Arumuganainar</span> |

@@ -103,9 +103,21 @@ Adaptive-CV is an intelligent resume builder that uses **AI to parse, edit, and 
 ### Prerequisites
 - Python 3.9+
 - Node.js 18+
-- [Gemini API Key](https://makersuite.google.com/app/apikey) (free)
+- **Microsoft or Google account** (for SSO login)
+- **[Gemini API Key](https://makersuite.google.com/app/apikey)** (free) OR OpenAI API Key
+- **AWS Account** (for S3 storage - see [SETUP.md](SETUP.md))
 
-### 1️⃣ Clone & Setup Backend
+### 1️⃣ Setup Authentication & Cloud Storage
+
+**Follow the detailed guide in [SETUP.md](SETUP.md) to configure:**
+- Microsoft Azure AD OAuth
+- Google Cloud OAuth
+- AWS S3 bucket and IAM credentials
+- Generate JWT and encryption keys
+
+This is **required** for the app to work - users must authenticate to access their data.
+
+### 2️⃣ Clone & Setup Backend
 
 ```bash
 git clone https://github.com/YOUR_USERNAME/Adaptive-CV.git
@@ -118,11 +130,15 @@ source .venv/bin/activate  # Windows: .venv\Scripts\activate
 # Install dependencies
 pip install -r requirements.txt
 
+# Configure environment
+cp .env.example .env
+# Edit .env and add your OAuth credentials, AWS keys, etc.
+
 # Start server
 python -m uvicorn main:app --reload --port 8000
 ```
 
-### 2️⃣ Setup Frontend
+### 3️⃣ Setup Frontend
 
 ```bash
 cd ../frontend
@@ -135,11 +151,13 @@ pnpm install
 pnpm dev
 ```
 
-### 3️⃣ Open App
+### 4️⃣ Open App & Login
 - Frontend: http://localhost:5173
-- Backend API: http://localhost:8000/docs
+- Login with **Microsoft** or **Google**
+- Configure your LLM API key in Settings
+- Backend API Docs: http://localhost:8000/docs
 
-### 4️⃣ Optional: Enable Redis Cache
+### 5️⃣ Optional: Enable Redis Cache
 
 ```bash
 # macOS
@@ -153,23 +171,26 @@ docker run -d -p 6379:6379 redis:alpine
 
 ## 📖 Usage Guide
 
-### Step 1: Configure API Key
-Click the ⚙️ settings icon and enter your Gemini API key.
+### Step 1: Login
+Click **"Continue with Microsoft"** or **"Continue with Google"** to authenticate.
 
-### Step 2: Upload or Create Resume
+### Step 2: Configure LLM API Key
+After login, click the ⚙️ settings icon and enter your Gemini or OpenAI API key. This is encrypted and stored securely in your account.
+
+### Step 3: Upload or Create Resume
 - **Upload**: Drop a PDF or LaTeX file
 - **New**: Start from scratch with AI chat
 
-### Step 3: Edit & Improve
+### Step 4: Edit & Improve
 - Use the visual editor (no LaTeX needed!)
 - Add a job description for AI optimization
 - Chat with AI for suggestions
 
-### Step 4: Add Company Logo (Optional)
+### Step 5: Add Company Logo (Optional)
 Upload your company logo for branded resumes.
 
-### Step 5: Generate & Download
-Click "Generate PDF" for professional output.
+### Step 6: Generate & Download
+Click "Generate PDF" for professional output. Your resumes are automatically saved to your account.
 
 ---
 
@@ -236,11 +257,14 @@ With Redis caching enabled:
 
 ## 🔒 Security
 
-- ✅ API keys stored in browser localStorage only
-- ✅ No keys transmitted to our servers
-- ✅ Filename sanitization prevents path traversal
-- ✅ File type validation on uploads
-- ✅ CORS configured for security
+- ✅ **SSO Authentication**: Microsoft & Google OAuth 2.0
+- ✅ **Encrypted Storage**: API keys encrypted with Fernet (AES-128)
+- ✅ **User Isolation**: Per-user S3 folders prevent data leakage
+- ✅ **httpOnly Cookies**: JWT tokens stored securely
+- ✅ **No Key Exposure**: API keys never sent to client
+- ✅ **Filename Sanitization**: Prevents path traversal attacks
+- ✅ **File Type Validation**: On all uploads
+- ✅ **CORS**: Configured for security
 
 ---
 

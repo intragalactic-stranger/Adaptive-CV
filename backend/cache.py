@@ -1,6 +1,6 @@
 """
 Redis caching utility for Adaptive-CV
-Provides caching for parsed resumes and generated PDFs
+Provides caching for parsed resumes and generated PDFs with user isolation
 """
 import redis
 import json
@@ -53,66 +53,68 @@ class RedisCache:
         """Check if Redis is available"""
         return self._available
     
-    def _generate_key(self, prefix: str, data: bytes) -> str:
-        """Generate a cache key from content hash"""
+    def _generate_key(self, prefix: str, data: bytes, user_id: Optional[str] = None) -> str:
+        """Generate a cache key from content hash with optional user isolation"""
         content_hash = hashlib.sha256(data).hexdigest()[:16]
+        if user_id:
+            return f"adaptive_cv:user:{user_id}:{prefix}:{content_hash}"
         return f"adaptive_cv:{prefix}:{content_hash}"
     
     # ========== PARSED RESUME CACHING ==========
     
-    def get_parsed_resume(self, file_content: bytes, provider: str, model: str) -> Optional[dict]:
-        """Get cached parsed resume data"""
+    def get_parsed_resume(self, file_content: bytes, provider: str, model: str, user_id: Optional[str] = None) -> Optional[dict]:
+        """Get cached parsed resume data with optional user isolation"""
         if not self._available:
             return None
         
         try:
-            key = self._generate_key(f"parsed:{provider}:{model}", file_content)
+            key = self._generate_key(f"parsed:{provider}:{model}", file_content, user_id)
             data = self._client.get(key)
             if data:
-                print(f"🎯 Cache HIT for parsed resume")
+                print(f"🎯 Cache HIT for parsed resume (user: {user_id or 'anonymous'})")
                 return json.loads(data.decode('utf-8'))
         except Exception as e:
             print(f"Cache get error: {e}")
         return None
     
-    def set_parsed_resume(self, file_content: bytes, provider: str, model: str, resume_data: dict):
-        """Cache parsed resume data"""
+    def set_parsed_resume(self, file_content: bytes, provider: str, model: str, resume_data: dict, user_id: Optional[str] = None):
+        """Cache parsed resume data with optional user isolation"""
         if not self._available:
             return
         
         try:
-            key = self._generate_key(f"parsed:{provider}:{model}", file_content)
+            key = self._generate_key(f"parsed:{provider}:{model}", file_content, user_id)
             self._client.setex(key, PARSED_RESUME_TTL, json.dumps(resume_data).encode('utf-8'))
-            print(f"💾 Cached parsed resume (TTL: {PARSED_RESUME_TTL}s)")
+            print(f"💾 Cached parsed resume (TTL: {PARSED_RESUME_TTL}s, user: {user_id or 'anonymous'})")
         except Exception as e:
             print(f"Cache set error: {e}")
     
     # ========== GENERATED PDF CACHING ==========
     
-    def get_generated_pdf(self, resume_json: str) -> Optional[bytes]:
-        """Get cached generated PDF"""
+    def get_generated_pdf(self, resume_json: str, user_id: Optional[str] = None) -> Optional[bytes]:
+        """Get cached generated PDF with optional user isolation"""
         if not self._available:
             return None
         
         try:
-            key = self._generate_key("pdf", resume_json.encode('utf-8'))
+            key = self._generate_key("pdf", resume_json.encode('utf-8'), user_id)
             data = self._client.get(key)
             if data:
-                print(f"🎯 Cache HIT for generated PDF")
+                print(f"🎯 Cache HIT for generated PDF (user: {user_id or 'anonymous'})")
                 return data
         except Exception as e:
             print(f"Cache get error: {e}")
         return None
     
-    def set_generated_pdf(self, resume_json: str, pdf_content: bytes):
-        """Cache generated PDF"""
+    def set_generated_pdf(self, resume_json: str, pdf_content: bytes, user_id: Optional[str] = None):
+        """Cache generated PDF with optional user isolation"""
         if not self._available:
             return
         
         try:
-            key = self._generate_key("pdf", resume_json.encode('utf-8'))
+            key = self._generate_key("pdf", resume_json.encode('utf-8'), user_id)
             self._client.setex(key, GENERATED_PDF_TTL, pdf_content)
-            print(f"💾 Cached generated PDF (TTL: {GENERATED_PDF_TTL}s)")
+            print(f"💾 Cached generated PDF (TTL: {GENERATED_PDF_TTL}s, user: {user_id or 'anonymous'})")
         except Exception as e:
             print(f"Cache set error: {e}")
     

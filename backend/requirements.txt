@@ -8,3 +8,7 @@ pymupdf
 python-dotenv
 redis
 aiofiles
+boto3
+cryptography
+pyjwt
+httpx

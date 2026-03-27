@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { FileText, Download, FileJson, RefreshCw, Trash2, Edit2, Check, X, Search, File } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from 'sonner';
+import api from '@/lib/api';
 
 export function FileExplorer({ onLoad }) {
     const [files, setFiles] = useState([]);
@@ -16,11 +17,8 @@ export function FileExplorer({ onLoad }) {
     const fetchFiles = async () => {
         setLoading(true);
         try {
-            const res = await fetch('http://localhost:8000/resumes');
-            if (res.ok) {
-                const data = await res.json();
-                setFiles(data.files);
-            }
+            const data = await api.listResumes();
+            setFiles(data.files);
         } catch (error) {
             console.error("Failed to fetch files", error);
             toast.error("Failed to fetch files");
@@ -42,19 +40,14 @@ export function FileExplorer({ onLoad }) {
         }
 
         try {
-            const res = await fetch(`http://localhost:8000/resumes/${jsonFilename}`);
-            if (res.ok) {
-                const data = await res.json();
-                onLoad(data);
-            } else {
-                if (filename.endsWith('.pdf')) {
-                    toast.warning("No editable data found for this PDF. Please upload it again to parse.");
-                } else {
-                    toast.error("Failed to load resume");
-                }
-            }
+            const data = await api.getResume(jsonFilename);
+            onLoad(data);
         } catch (error) {
-            toast.error("Failed to load resume");
+            if (filename.endsWith('.pdf')) {
+                toast.warning("No editable data found for this PDF. Please upload it again to parse.");
+            } else {
+                toast.error("Failed to load resume");
+            }
         }
     };
 
@@ -68,11 +61,9 @@ export function FileExplorer({ onLoad }) {
         if (!confirm(`Are you sure you want to delete ${filename}?`)) return;
 
         try {
-            const res = await fetch(`http://localhost:8000/resumes/${filename}`, { method: 'DELETE' });
-            if (res.ok) {
-                fetchFiles();
-                toast.success("File deleted");
-            }
+            await api.deleteResume(filename);
+            fetchFiles();
+            toast.success("File deleted");
         } catch (error) {
             toast.error("Failed to delete file");
         }
@@ -98,19 +89,10 @@ export function FileExplorer({ onLoad }) {
         }
 
         try {
-            const res = await fetch(`http://localhost:8000/resumes/${editingFile}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ new_filename: newName })
-            });
-
-            if (res.ok) {
-                fetchFiles();
-                setEditingFile(null);
-                toast.success("File renamed");
-            } else {
-                toast.error("Failed to rename");
-            }
+            await api.renameResume(editingFile, newName);
+            fetchFiles();
+            setEditingFile(null);
+            toast.success("File renamed");
         } catch (error) {
             toast.error("Error renaming file");
         }
